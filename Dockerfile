@@ -1,33 +1,41 @@
-FROM golang:1.26-alpine AS builder
+# Copy of plugin/go/Dockerfile with the addition of building the wallet and explorer binaries. Meant to be released as a standalone image for use in the repository's GitHub Actions workflows.
+# --------
 
-RUN apk update && apk add --no-cache make bash nodejs npm
+# Dockerfile for Canopy + Go Plugin
+# Build from repository root: docker build -f plugin/go/Dockerfile -t canopy-go .
 
-# default value for BIN_PATH, can be overridden at build time
-ARG BIN_PATH=./cli
-
-WORKDIR /go/src/github.com/canopy-network/canopy
-COPY . /go/src/github.com/canopy-network/canopy
-
+# Stage 1: Build Canopy
+FROM golang:1.26-alpine AS canopy-builder
+RUN apk add --no-cache make nodejs npm
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
 RUN make build/wallet
 RUN make build/explorer
-RUN CGO_ENABLED=0 GOOS=linux go build -a -o bin ./cmd/auto-update/.
+RUN go build -trimpath -ldflags="-s -w" -o /canopy ./cmd/main/...
 
-# Only build if the file at ${BIN_PATH} doesn't already exist
-RUN if [ ! -f "${BIN_PATH}" ]; then \
-  echo "File ${BIN_PATH} not found. Building it..."; \
-  CGO_ENABLED=0 GOOS=linux go build -a -o "${BIN_PATH}" ./cmd/main/...; \
-  else \
-  echo "File ${BIN_PATH} already exists. Skipping build."; \
-  fi
-
-FROM alpine:3.19
-
-RUN apk add --no-cache pigz ca-certificates
-
-ARG BIN_PATH=./cli
-
+# Stage 2: Build Go Plugin
+FROM golang:1.26-alpine AS plugin-builder
 WORKDIR /app
-COPY --from=builder /go/src/github.com/canopy-network/canopy/bin ./
-COPY --from=builder /go/src/github.com/canopy-network/canopy/${BIN_PATH} ${BIN_PATH}
-RUN chmod +x "${BIN_PATH}"
-ENTRYPOINT ["/app/bin"]
+COPY plugin/go/ ./
+RUN go build -o /plugin .
+
+# Stage 3: Runtime
+FROM alpine:latest
+WORKDIR /app
+RUN apk add --no-cache bash procps && mkdir -p /tmp/plugin /root/.canopy plugin/go
+
+COPY --from=canopy-builder /canopy .
+COPY --from=plugin-builder /plugin plugin/go/go-plugin
+COPY plugin/go/pluginctl.sh plugin/go/pluginctl.sh
+RUN chmod +x plugin/go/pluginctl.sh plugin/go/go-plugin
+
+# Set plugin type for Canopy to start
+RUN printf '{"plugin":"go"}\n' > /root/.canopy/config.json
+
+# Default: run canopy (start plugin separately with: ./plugin)
+# Mount config at runtime: -v ~/.canopy:/root/.canopy
+# CMD ["./canopy", "start"]
+
+ENTRYPOINT ["./canopy"]

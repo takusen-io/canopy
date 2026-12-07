@@ -75,8 +75,8 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
-          context: ./.docker/auto-update/
-          file: ./.docker/auto-update/Dockerfile.go
+          context: .
+          file: ./Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
