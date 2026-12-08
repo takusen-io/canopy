@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -495,9 +496,21 @@ func DefaultConfig() Config {
 	if rpcAddress == "" {
 		rpcAddress = "127.0.0.1:50010"
 	}
+
+	// default chain ID
+	chainID := uint64(1)
+	rawChainID := os.Getenv("TAKUSEN_PLUGIN_CHAIN_ID")
+	if rawChainID != "" {
+		var err error
+		chainID, err = strconv.ParseUint(rawChainID, 10, 64)
+		if err != nil {
+			log.Fatalf("Invalid TAKUSEN_PLUGIN_CHAIN_ID: %v", err)
+		}
+	}
+
 	// return the default configuration
 	return Config{
-		ChainId:           1,
+		ChainId:           chainID,
 		DataDirPath:       filepath.Join("/tmp/plugin/"),
 		RPCAddress:        rpcAddress,
 		RPCAuthToken:      strings.TrimSpace(os.Getenv("TAKUSEN_PLUGIN_RPC_TOKEN")),
